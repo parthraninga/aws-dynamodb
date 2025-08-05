@@ -1,0 +1,76 @@
+# AWS CloudFormation template version - this is required for all CloudFormation templates
+AWSTemplateFormatVersion: '2010-09-09'
+
+# Transform tells CloudFormation this is a SAM (Serverless Application Model) template
+# SAM is a framework that extends CloudFormation to make serverless deployments easier
+Transform: AWS::Serverless-2016-10-31
+
+# Description of what this template does - shows up in AWS CloudFormation console
+Description: >
+  Example template for an HTTP API that creates, updates, and deletes items in DynamoDB
+  
+# Global configuration that applies to all resources of the same type in this template
+Globals:
+  Function:  # Settings that apply to ALL Lambda functions in this template
+    Timeout: 10  # All Lambda functions will timeout after 10 seconds if not completed
+
+# Resources section - this is where we define all the AWS resources to create
+Resources:
+  # Our main Lambda function that handles HTTP requests and DynamoDB operations
+  DDBHandlerFunction:
+    Type: AWS::Serverless::Function  # SAM resource type for Lambda functions
+    Properties:
+      CodeUri: dynamo-handler/       # Local folder containing the function code
+      Handler: app.handler           # Entry point: file.functionName (app.mjs -> handler function)
+      Runtime: nodejs18.x            # Node.js version to run the function on
+      Policies:                      # IAM permissions the function needs
+        - DynamoDBCrudPolicy:        # Pre-built policy that allows Create, Read, Update, Delete on DynamoDB
+            TableName: !Ref ItemsTable  # Grant access specifically to our ItemsTable (defined below)
+      Events:                        # HTTP API events that trigger this function
+        # Route 1: GET /items - retrieve all items from the database
+        GetAllItems:
+          Type: HttpApi              # Creates an HTTP API Gateway endpoint
+          Properties:
+            Path: /items             # URL path that triggers this function
+            Method: GET              # HTTP method (GET request)
+        # Route 2: GET /items/{id} - retrieve a specific item by ID
+        GetAnItem:
+          Type: HttpApi
+          Properties:
+            Path: /items/{id}        # {id} is a path parameter (e.g., /items/123)
+            Method: GET
+        # Route 3: DELETE /items/{id} - delete a specific item by ID
+        DeleteAnItem:
+          Type: HttpApi
+          Properties:
+            Path: /items/{id}        # Same path as GET, but different HTTP method
+            Method: DELETE
+        # Route 4: PUT /items - create or update an item
+        CreateOrUpdateItem:
+          Type: HttpApi
+          Properties:
+            Path: /items             # Same path as GET all, but PUT method
+            Method: PUT              # PUT is typically used for create/update operations
+
+  # DynamoDB table to store our items
+  ItemsTable:
+    Type: AWS::Serverless::SimpleTable  # SAM resource type for DynamoDB table
+    Properties:
+      PrimaryKey:                      # Primary key configuration
+        Name: id                       # Primary key field name
+        Type: String                   # Data type of the primary key
+      TableName: http-crud-tutorial-items  # The actual table name in DynamoDB (must match app.mjs)
+
+# Outputs section - values that will be displayed after deployment
+Outputs:
+  # The API endpoint URL that clients can use to make requests
+  ApiEndpoint:
+    Description: "The invoke URL for our HTTP API"
+    # Dynamic URL construction using CloudFormation intrinsic functions
+    # ServerlessHttpApi is automatically created by SAM for HttpApi events
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/items"
+  # The Lambda function ARN (Amazon Resource Name) - unique identifier for the function
+  Function:
+    Description: "DynamoDB handler function ARN"
+    # GetAtt gets an attribute from a resource (in this case, the ARN of our Lambda function)
+    Value: !GetAtt DDBHandlerFunction.Arn
